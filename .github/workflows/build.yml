@@ -1,0 +1,65 @@
+
+name: Build AzurLua Windows Installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Check build environment
+        shell: powershell
+        run: |
+          python --version
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (!(Test-Path $vswhere)) {
+            throw "Visual Studio Build Tools not found"
+          }
+
+      - name: Build AzurLua
+        shell: powershell
+        run: |
+          .\build.ps1
+
+      - name: Run proxy tests
+        shell: powershell
+        run: |
+          .\proxy\tests\run.ps1
+
+      - name: Package installer
+        shell: powershell
+        run: |
+          .\tools\package-release.ps1 -Version 0.2.19
+
+      - name: Generate SHA256
+        shell: powershell
+        run: |
+          $dir = "release/GitHub-v0.2.19"
+          $files = Get-ChildItem $dir -File |
+            Where-Object { $_.Extension -in ".exe", ".zip" }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content "$dir/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AzurLua-0.2.19-Windows-x64
+          path: release/GitHub-v0.2.19/
+          if-no-files-found: error
+          retention-days: 7
